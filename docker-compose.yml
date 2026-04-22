@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tradeai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tradeai
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tradeai"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    container_name: tradeai-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/tradeai?schema=public
+      JWT_SECRET: replace-this-with-a-long-production-secret
+      JWT_EXPIRES_IN: 1h
+      CORS_ORIGIN: http://localhost:8080
+      ADMIN_SEED_EMAIL: admin@tradeai.dev
+      ADMIN_SEED_PASSWORD: Admin@12345
+    ports:
+      - "4000:4000"
+    command: sh -c "npx prisma db push && npm run prisma:seed && node dist/server.js"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:4000/api/v1
+        VITE_API_DOCS_URL: http://localhost:4000/api/docs
+    container_name: tradeai-frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  postgres-data:
